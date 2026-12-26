@@ -422,7 +422,7 @@ let who17='',key14='',pending14=0
 async function api(action,payload={},passcode=key14){
  const res=await fetch(DB_ENDPOINT+'/rest/v1/rpc/geneshop_access',{method:'POST',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify({passcode,action,payload}),cache:'no-store'})
  let out=await res.json()
- if(!res.ok){if(out.message==='invalid_code')throw Error('Choisis un autre code de 12 à 96 caractères.');if(out.message==='access_denied'){if(key14&&key14===passcode)lock14();throw Error('Code incorrect.')}throw Error('Action impossible. Vérifie le stock et actualise la fiche.')}
+ if(!res.ok){if(out.message==='restore_failed')throw Error('Restitution impossible. Vérifie que l’article existe et que le stock ne dépassera pas 10 000 000. La vente reste dans l’historique.');if(out.message==='invalid_code')throw Error('Choisis un autre code de 12 à 96 caractères.');if(out.message==='access_denied'){if(key14&&key14===passcode)lock14();throw Error('Code incorrect.')}throw Error('Action impossible. Vérifie le stock et actualise la fiche.')}
  return out
 }
 function lock14(){try{localStorage.removeItem('gs17')}catch{}who17='';key14='';admin=false;loaded=false;products=[];categories=[];refreshID++;pending14++;shopDialog.close();$('shelf').replaceChildren();bodyForm.replaceChildren();$('addFrom').hidden=true;$('aisle').replaceChildren();$('findShop').value='';location.hash='catalogue';route()}
@@ -515,12 +515,19 @@ async function salesLog(){
  try{
  const rows=await api('history')
  rows.sort((a,b)=>b.created.localeCompare(a.created))
- el.innerHTML=rows.length?'<output>'+fmt(rows.length)+(rows.length===1?' vente':' ventes')+breakdown18(rows.reduce((n,x)=>n+x.units*x.unit_price,0))+'</output>'+rows.map((x,i)=>'<article><small>'+esc(x.seller||'Vente antérieure')+' · '+new Date(x.created).toLocaleString('fr-FR')+'</small><h3>'+esc(fieldMap.get(x.sku)?.[3]||x.sku)+'</h3>'+fmt(x.units)+' × '+money(x.unit_price)+breakdown18(x.units*x.unit_price)+'<small>'+(x.deduct?'Stock restant':'Stock inchangé')+' · '+fmt(x.stock_after)+'</small>'+(who17==='GeNeKilLR'?'<button type=button data-remove="'+i+'">Supprimer de l’historique</button>':'')+'</article>').join(''):'Aucune vente enregistrée.'
+ el.innerHTML=rows.length?'<output>'+fmt(rows.length)+(rows.length===1?' vente':' ventes')+breakdown18(rows.reduce((n,x)=>n+x.units*x.unit_price,0))+'</output>'+rows.map((x,i)=>'<article><small>'+esc(x.seller||'Vente antérieure')+' · '+new Date(x.created).toLocaleString('fr-FR')+'</small><h3>'+esc(fieldMap.get(x.sku)?.[3]||x.sku)+'</h3>'+fmt(x.units)+' × '+money(x.unit_price)+breakdown18(x.units*x.unit_price)+'<small>'+(x.deduct?'Stock restant':'Stock inchangé')+' · '+fmt(x.stock_after)+'</small>'+(who17==='GeNeKilLR'?'<button type=button data-remove="'+i+'">Retirer la vente…</button>':'')+'</article>').join(''):'Aucune vente enregistrée.'
  if(who17==='GeNeKilLR'){
  let b=document.createElement('button');b.type='button';b.textContent='Gérer les codes';b.onclick=codes17;el.prepend(b)
  for(let btn of el.querySelectorAll('[data-remove]'))btn.onclick=()=>{
  const x=rows[+btn.dataset.remove]
- openForm('Retirer cette vente ?', '<p>'+esc(fieldMap.get(x.sku)?.[3]||x.sku)+' × '+fmt(x.units)+' · '+money(x.units*x.unit_price)+'</p><p>Le stock restera inchangé.</p><button class="cta" value="yes">Confirmer le retrait</button><button type="button" id="cancel17">Annuler</button>',async()=>{await api('hideSale',{id:x.id});await salesLog()})
+ const details=x.deduct?'Remettre '+fmt(x.units)+' unités en stock':'Aucune unité déduite lors de la vente'
+ openForm('Retirer cette vente ?', '<p>'+esc(fieldMap.get(x.sku)?.[3]||x.sku)+' × '+fmt(x.units)+' · '+money(x.units*x.unit_price)+'</p><div style="display:grid;gap:10px"><button type="submit" value="hide" style="white-space:normal;height:auto;padding:10px">Retirer uniquement de l’historique<br><small>Stock inchangé</small></button><button type="submit" class="cta" value="restore" style="white-space:normal;height:auto;padding:10px" '+(x.deduct?'':'disabled')+'>Annuler la vente et réapprovisionner<br><small>'+details+'</small></button><button type="button" id="cancel17">Retour</button></div>',async(_,mode)=>{
+ if(!['hide','restore'].includes(mode))return
+ await api('hideSale',{id:x.id,mode})
+ await syncShop()
+ await salesLog()
+ message(mode==='restore'?'Vente annulée · +'+fmt(x.units)+' en stock':'Vente retirée · stock inchangé')
+ })
  $('cancel17').onclick=salesLog
  }}
  }catch{el.textContent='Impossible de charger les ventes.'}
