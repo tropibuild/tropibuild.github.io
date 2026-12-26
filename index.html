@@ -373,17 +373,39 @@ async function orders(){
  }catch(e){host.textContent=e.message}
 }
 $('buyHistory').onclick=orders
-function authForm(){
+function changePassword(){
+ openForm('Nouveau mot de passe','<label>Nouveau mot de passe<input name="pass" type="password" minlength="8" autocomplete="new-password" required></label><label>Confirmer le mot de passe<input name="repeat" type="password" minlength="8" autocomplete="new-password" required></label><button class="cta">Enregistrer mon mot de passe</button>',async d=>{
+ if(d.pass!==d.repeat)throw Error('Les mots de passe diffèrent.')
+ let {error}=await client.auth.updateUser({password:d.pass})
+ if(error)throw Error('Impossible de modifier ce mot de passe. Choisis un nouveau mot de passe ou demande un nouveau lien.')
+ shopDialog.close();message('Mot de passe enregistré. Tu es connecté au marché.')
+ })
+}
+function authForm(mode='login',address=''){
+ if(typeof mode!=='string')mode='login'
  if(!client)return message('Connexion au service indisponible.')
  if(session)return openForm('Mon compte','<p>'+(admin?'Administration Geneshop':'Compte joueur')+'</p><button>Se déconnecter</button>',async()=>{await client.auth.signOut({scope:'local'});location.reload()})
- openForm('Connexion au marché','<label>Adresse e-mail<input name="email" type="email" required autocomplete="email"></label><label>Mot de passe<input name="password" type="password" minlength="8" required autocomplete="current-password"></label><div class="row"><button class="cta" value="login">Connexion</button><button value="join">Créer un compte</button><button formnovalidate value="resend">Renvoyer le mail de confirmation</button></div>',async(d,k)=>{
- if(!bodyForm.elements.email.checkValidity())throw Error('Indique ton adresse e-mail.')
- let options={emailRedirectTo:'https://tropibuild.github.io/'}
- let res=k==='resend'?await client.auth.resend({type:'signup',email:d.email,options}):k==='join'?await client.auth.signUp({...d,options}):await client.auth.signInWithPassword(d)
- if(res.error)throw Error(res.error.status===429?'Patiente avant de réessayer.':res.error.code==='email_not_confirmed'?'Confirme ton adresse ou renvoie le mail.':'Connexion impossible. Vérifie ton adresse et ton mot de passe.')
- if(!res.data.session){$('problem').textContent='Si ton adresse reste à valider, consulte le dernier e-mail reçu.';return}
+ let modes={login:['Connexion au marché','Connexion'],join:['Créer un compte','Créer mon compte'],recover:['Mot de passe oublié','Recevoir le lien de réinitialisation'],resend:['Confirmer mon adresse','Renvoyer le mail de confirmation']}
+ let needs=mode==='login'||mode==='join'
+ openForm(modes[mode][0],'<p>' + ({login:'Si ton adresse est déjà confirmée, connecte-toi directement avec ton mot de passe Geneshop.',join:'Utilise une adresse accessible et un mot de passe de 8 caractères minimum.',recover:'Indique ton adresse Geneshop. Le lien reçu permet de définir un nouveau mot de passe.',resend:'Pour les comptes non confirmés uniquement. Une adresse déjà confirmée ne recevra pas de second mail de validation.'})[mode]+'</p><label>Adresse e-mail<input name="email" type="email" required autocomplete="email" value="'+esc(address)+'"></label>'+(needs?'<label>Mot de passe<input name="password" type="password" required autocomplete="'+(mode==='join'?'new-password" minlength="8':'current-password')+'"></label>':'')+'<button class="cta">'+modes[mode][1]+'</button><div class="row" style="margin-top:16px">'+Object.keys(modes).filter(k=>k!==mode).map(k=>'<button type="button" data-mode="'+k+'">'+(k==='login'?'Retour à la connexion':modes[k][0])+'</button>').join('')+'</div>',async d=>{
+ d.email=d.email.trim().toLowerCase()
+ let home='https://tropibuild.github.io/',options={emailRedirectTo:home}
+ let res=mode==='login'?await client.auth.signInWithPassword(d):mode==='join'?await client.auth.signUp({...d,options}):mode==='recover'?await client.auth.resetPasswordForEmail(d.email,{redirectTo:home}):await client.auth.resend({type:'signup',email:d.email,options})
+ if(res.error){
+ const e=res.error
+ if(e.status===429)throw Error('Limite d’envoi atteinte. Attends avant de réessayer. Si ton compte est confirmé, connecte-toi sans renvoyer de mail.')
+ if(e.code==='email_not_confirmed')throw Error('Adresse non confirmée. Utilise « Confirmer mon adresse ».')
+ if(e.code==='invalid_credentials')throw Error('Adresse ou mot de passe incorrect. Vérifie ta saisie ou utilise « Mot de passe oublié ».')
+ if(e.code==='email_address_not_authorized'||e.status>=500)throw Error('Le service e-mail ne peut pas envoyer ce message. Contacte l’administration du marché.')
+ throw Error('Demande refusée. Vérifie les informations saisies et ta connexion.')
+ }
+ if(!res.data?.session){
+ $('problem').textContent=mode==='recover'?'Si cette adresse est admissible, ouvre le dernier lien de réinitialisation envoyé. Vérifie aussi les indésirables.':'Si ton adresse reste à valider, consulte le dernier e-mail reçu. Sinon, connecte-toi directement.'
+ let btn=bodyForm.querySelector('.cta');setTimeout(()=>{btn.disabled=true;setTimeout(()=>btn.disabled=false,60000)},0);return
+ }
  shopDialog.close();await setSession(res.data.session)
  })
+ bodyForm.querySelectorAll('[data-mode]').forEach(btn=>btn.onclick=()=>authForm(btn.dataset.mode,bodyForm.elements.email.value))
 }
 $('account').onclick=authForm
 async function setSession(s){
@@ -452,11 +474,11 @@ function manageCats(){
 }
 $('cats').onclick=manageCats
 async function initStore(){
- const redirect=/access_token=|error_description=/.test(location.hash)
+ const recovery=new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';const redirect=/access_token=|error_description=/.test(location.hash)
  client=window.supabase.createClient(DB_ENDPOINT,PUBLIC_KEY)
  const {data:auth}=await client.auth.getSession()
  if(redirect){history.replaceState(null,'','#marche');route();if(!auth.session)message('Lien expiré. Connecte-toi ou renvoie le mail de confirmation.')}
- await setSession(auth.session)
+ await setSession(auth.session);if(recovery&&auth.session)changePassword()
  client.auth.onAuthStateChange((_,next)=>{if(session?.user.id!==next?.user.id)setTimeout(()=>{shopDialog.close();setSession(next)},0)})
  setInterval(()=>{if(!document.hidden)syncShop()},15000)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncShop()})
