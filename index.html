@@ -618,7 +618,7 @@ async function mutate(action,payload){await api(action,payload);await syncShop()
 function edit(p,chosen){
  if(!admin)return
  let row=p?fieldMap.get(p.sku):chosen
- openForm(p?'Modifier l’article':'Inventorier un article',(!p&&!chosen?'<label>Rechercher dans le catalogue<input type="search" id="pick" autocomplete="off" placeholder="Nom ou identifiant"></label><div id="matches"></div>':'')+'<div id="selected"></div><label>Catégorie<input list="known" name="category" required maxlength="52" placeholder="Sélectionner ou créer"><datalist id="known">'+categories.map(c=>option(c)).join('')+'</datalist></label><label>Maximum par pile en jeu<input type="number" name="pile" min="1" max="99" required></label><div class="pair"><label>Prix unitaire (₽)<input type="number" name="price" min="1" max="99999999" required></label><label>Prix serveur / unité (₽)<input type="number" name="server_price" min="0" max="99999999" placeholder="Facultatif"></label></div><label>Stock de la boutique en unités<input type="number" name="stock" min="0" max="10000000" required></label><div class="row"><button type="button" id="plusStack">+ 1 stack</button><button type="button" id="plusBox">+ 1 shulker</button></div><div class="pair"><label>Prix du stack (₽)<input type="number" min="1" max="999999999" name="stack_price" placeholder="Automatique"></label><label>Prix shulker (₽)<input type="number" min="1" max="999999999" name="box_price" placeholder="Automatique"></label></div><label class="check" style="grid-column:1/-1"><input name="auto_stock" type="checkbox"><span>Stock selon les coffres relevés · activer après inventaire complet</span></label><output id="capacity"></output><label class="check"><input type="checkbox" name="enabled" value="yes"><span>En vente si stock disponible</span></label><label class="check"><input type="checkbox" name="deduct" checked><span>Déduire les ventes du stock</span></label><div class="row"><button class="cta">Enregistrer</button>'+(p?'<button type="button" id="removeItem">Supprimer</button>':'')+'</div>',async d=>{
+ openForm(p?'Modifier l’article':'Inventorier un article',(!p&&!chosen?'<label>Rechercher dans le catalogue<input type="search" id="pick" autocomplete="off" placeholder="Nom ou identifiant"></label><div id="matches"></div>':'')+'<div id="selected"></div><label>Catégorie<input list="known" name="category" required maxlength="52" placeholder="Sélectionner ou créer"><datalist id="known">'+categories.map(c=>option(c)).join('')+'</datalist></label><label>Maximum par pile en jeu<input type="number" name="pile" min="1" max="99" required></label><div class="pair"><label>Prix unitaire (₽)<input type="number" name="price" min="1" max="99999999" required></label><label>Prix serveur / unité (₽)<input type="number" name="server_price" min="0" max="99999999" placeholder="Facultatif"></label></div><label>Stock de la boutique en unités<input type="number" name="stock" min="0" max="10000000" required></label><div class="row"><button type="button" id="plusStack">+ 1 stack</button><button type="button" id="plusBox">+ 1 shulker</button></div><div class="pair"><label>Prix du stack (₽)<input type="number" min="1" max="999999999" name="stack_price" placeholder="Automatique"></label><label>Prix shulker (₽)<input type="number" min="1" max="999999999" name="box_price" placeholder="Automatique"></label></div><label class="check" style="grid-column:1/-1"><input name="auto_stock" type="checkbox" checked><span>Stock selon les coffres relevés · mise à jour automatique</span></label><output id="capacity"></output><label class="check"><input type="checkbox" name="enabled" value="yes"><span>En vente si stock disponible</span></label><label class="check"><input type="checkbox" name="deduct" checked><span>Déduire les ventes du stock</span></label><div class="row"><button class="cta">Enregistrer</button>'+(p?'<button type="button" id="removeItem">Supprimer</button>':'')+'</div>',async d=>{
  if(d.enabled&&+d.stock===0)message('La vente sera active après réapprovisionnement.');if(!row)throw Error('Sélectionne un objet du catalogue.')
  let cat=d.category.trim();if(!cat)throw Error('Choisis une catégorie.')
 
@@ -671,8 +671,8 @@ async function rpc22(action,payload){
 }
 async function lunaris21(){
  if(!admin)return
- openForm('Lunaris · -Geneshop-',`<div class="row"><button type="button" id="ch21">Coffres</button><button type="button" id="gt21">GTS objets</button><button type="button" id="r21">Actualiser</button></div><input id="q21" type="search" placeholder="Rechercher un objet…" aria-label="Objet"><small id="msg21" role="status"></small><div id="rows21"></div>`)
- let mode='chest',data21,seq=0
+ openForm('Lunaris · -GeneShop-',`<div class="row"><button type="button" id="ch21">Coffres</button><button type="button" id="missing28">Sans tarif</button><button type="button" id="gt21">GTS objets</button><button type="button" id="r21">Actualiser</button></div><input id="q21" type="search" placeholder="Rechercher un objet…" aria-label="Objet"><small id="msg21" role="status"></small><div id="rows21"></div>`)
+ let mode='chest',data21,seq=0,previous28
  const panel=$('rows21'),input=$('q21'),msg=$('msg21')
  const date=t=>new Date(t).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
  function render(){
@@ -682,14 +682,23 @@ async function lunaris21(){
  const r=fieldMap.get(k),name=r?.[3]||k
  if(!clean(name+' '+k).includes(word))return
  lines.push('<article>'+(r?'<img loading="lazy" alt="" src="'+esc(src(r))+'">':'')+'<div><strong>'+esc(name)+'</strong>'+body+'</div></article>')}
- if(mode==='chest'){
+ if(mode!=='gts'){
  msg.textContent=boxes.length?boxes.length+' conteneurs relevés · dernier relevé le '+date(boxes[0].observed)+'. Ouvre les coffres des fermes pour actualiser les quantités. Le registre de vente reste distinct.':'Aucun relevé. Connecte la tablette et ouvre un coffre de la ville.'
  const totals=new Map()
  for(const b of boxes)for(const [k,n] of Object.entries(b.items)){
  if(!totals.has(k))totals.set(k,{n:0,locations:[]})
- let t=totals.get(k);t.n+=n;t.locations.push('<div>'+fmt(n)+' × · '+esc(b.position)+' · '+date(b.observed)+'</div>')}
- const stocks=new Map(products.map(p=>[p.sku,p.stock]))
- for(const [k,t] of totals)add(k,'<details><summary>'+fmt(t.n)+' relevés · Registre '+(stocks.has(k)?fmt(stocks.get(k)):'—')+'</summary>'+t.locations.join('')+'</details>')
+ let t=totals.get(k);if(!t.last||b.observed>t.last)t.last=b.observed;t.n+=Number(n);t.locations.push('<div>'+fmt(n)+' × · '+esc(b.position)+' · '+date(b.observed)+'</div>')}
+ const stocks=new Map(products.map(p=>[p.sku,p]))
+ let missing=0
+ for(const [k,t] of totals){
+ const p=stocks.get(k),unpriced=!p||!(p.price>0)
+ if(t.n<1)continue
+ if(unpriced)missing++
+ if(mode==='missing'&&!unpriced)continue
+ add(k,'<div>'+fmt(t.n)+' en coffre · '+(unpriced?'Sans tarif':money(p.price)+' / unité')+'</div><small>Dernier relevé le '+date(t.last)+'</small><details data-key="'+esc(k)+'"><summary>Trouver le coffre ('+t.locations.length+')</summary>'+t.locations.join('')+'</details>'+(fieldMap.has(k)?'<button type="button" data-edit28="'+esc(k)+'">'+(unpriced?'Ajouter un tarif':'Modifier le tarif')+'</button>':'<small>Hors catalogue</small>'))
+ }
+ $('missing28').textContent='Sans tarif ('+missing+')'
+ msg.textContent=(mode==='missing'?'En stock sans tarif':'Coffres communs')+' · '+lines.length+' résultats · '+boxes.filter(b=>Object.keys(b.items).length).length+' contenants non vides'
  }else{
  msg.textContent=market?'Relevé du '+date(market.observed)+' · Prix min / moyen / max. Lots extrapolés à partir du prix unitaire. Ouvre le GTS objets en jeu pour actualiser les annonces.':'Aucun relevé. Ouvre le GTS objets sur Lunaris.'
  const {live={},history={},boxes:lots=[]}=market?.items||{}
@@ -699,23 +708,25 @@ async function lunaris21(){
  const a=live[k],h=history[k]
  add(k,'<div>'+(a?fmt(a.offers)+' annonces · '+fmt(a.units)+' unités<br>Min / moyenne / max · '+stats(a,k):'Aucune annonce observée')+'</div>'+(h?'<small>Ventes observées · '+stats(h,k)+'</small>':''))}
  }
- panel.innerHTML=lines.join('')||'<p>Aucun objet à afficher.</p>';shopDialog.scrollTop=top
+ const opened=new Set([...panel.querySelectorAll('details[open]')].map(e=>e.dataset.key));panel.innerHTML=lines.join('')||'<p>Aucun objet à afficher.</p>';for(const d of panel.querySelectorAll("details"))d.open=opened.has(d.dataset.key);shopDialog.scrollTop=top
  }
  async function refresh(){
  let n=++seq
  try{let res=await fetch(DB_ENDPOINT+'/rest/v1/rpc/lunaris_sync',{method:'POST',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify({passcode:key14,action:'read',payload:{}})})
  if(!res.ok)throw Error()
  let next=await res.json();if(n!==seq||!panel.isConnected||!admin)return
- if(JSON.stringify(data21)!==JSON.stringify(next)){data21=next;render()}
+ if(previous28!==JSON.stringify(products)||JSON.stringify(data21)!==JSON.stringify(next)){previous28=JSON.stringify(products);data21=next;render()}
  }catch{msg.textContent='Relevé indisponible. Réessaie dans un instant.'}}
+ panel.onclick=e=>{let k=e.target.closest('[data-edit28]')?.dataset.edit28;if(k&&fieldMap.has(k))edit(products.find(p=>p.sku===k),fieldMap.get(k))}
+ $('missing28').onclick=()=>{mode='missing';render()}
  $('ch21').onclick=()=>{mode='chest';render()};$('gt21').onclick=()=>{mode='gts';render()};$('r21').onclick=refresh;input.oninput=render
  await refresh()
- let id=setInterval(()=>{if(!panel.isConnected||!shopDialog.open||!admin)clearInterval(id);else if(!document.hidden)refresh()},20000)
+ let id=setInterval(()=>{if(!panel.isConnected||!shopDialog.open||!admin)clearInterval(id);else if(!document.hidden)refresh()},6500)
 }
 $('lunaris21').onclick=lunaris21
 
 $('cats').onclick=manageCats
-setInterval(()=>{if(!document.hidden&&admin)syncShop()},15000)
+setInterval(()=>{if(!document.hidden&&admin)syncShop()},5000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&admin)syncShop()})
 async function restore17(){
  let token;try{token=localStorage.gs17}catch{}
