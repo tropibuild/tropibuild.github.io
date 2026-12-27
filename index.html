@@ -448,7 +448,7 @@ const fmt=n=>Number(n).toLocaleString('fr-FR'),money=n=>fmt(n)+' ₽'
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const shopDialog=$('shopDialog'),bodyForm=$('bodyForm')
 let admin=false,products=[],categories=[],loaded=false,refreshID=0,busy=false
-const calc=(p,mode,n)=>{let per=mode==='box'?27*p.pile:mode==='stack'?p.pile:1;return {per,total:n*per,cost:n*per*p.price,max:Math.min(100000,Math.floor(p.stock/per))}}
+const calc=(p,mode,n)=>{let per=mode==='box'?27*p.pile:mode==='stack'?p.pile:1;return {per,total:n*per,cost:n*((mode==='stack'?p.stack_price:mode==='box'?p.box_price:null)??per*p.price),max:Math.min(100000,Math.floor(p.stock/per))}}
 function openForm(title,content,submit){
  $('formTitle').textContent=title;bodyForm.innerHTML=content;$('problem').textContent=''
  bodyForm.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;let btn=e.submitter
@@ -532,17 +532,17 @@ function saleForm(p,r){
  const ticket=crypto.randomUUID()
  openForm('Enregistrer une vente','<div class="summary"><img alt="" src="'+esc(src(r))+'"><div>'+esc(r[3])+'<br>'+money(p.price)+' / unité · Stock '+fmt(p.stock)+'</div></div><div class="pair"><label>Quantité<input name="n" type="number" min="1" value="1" required></label><label>Conditionnement<select name="mode">'+option('unit','Unité')+option('stack','Stack × '+p.pile)+(r[4].endsWith('shulker_box')?'':option('box','Shulker × '+27*p.pile))+'</select></label></div><output id="bill"></output><button class="cta" id="sellConfirm">Confirmer la vente</button>',async d=>{
   const c=calc(p,d.mode,+d.n)
-  if(!Number.isSafeInteger(c.total)||c.total<1||c.total>p.stock&&p.deduct!==false||c.total>10000000)throw Error('Quantité incorrecte.')
-  await mutate('sale',{sku:p.sku,amount:c.total,revision:p.revision,ticket})
+  if(!Number.isSafeInteger(c.total)||c.total<1||c.total>p.stock&&!p.auto_stock&&p.deduct!==false||c.total>10000000)throw Error('Quantité incorrecte.')
+  await rpc22('sell',{sku:p.sku,amount:c.total,revision:p.revision,ticket,mode:d.mode,gross:c.cost});await syncShop()
   shopDialog.close();message('Vente enregistrée · '+money(c.cost))
  })
  let f=bodyForm.elements
  function update(){
-  const c=calc(p,f.mode.value,+f.n.value),max=Math.floor((p.deduct===false?10000000:p.stock)/c.per)
+  const c=calc(p,f.mode.value,+f.n.value),max=Math.floor((p.auto_stock||p.deduct===false?10000000:p.stock)/c.per)
   f.n.max=max
   const ok=f.n.validity.valid&&max>0
   $('sellConfirm').disabled=!ok
-  $('bill').textContent=ok?fmt(c.total)+' unités · '+money(c.cost)+' · '+(p.deduct===false?'Stock inchangé':'Stock après vente · '+fmt(p.stock-c.total)):'Quantité impossible · Maximum '+fmt(max)
+  $('bill').textContent=ok?fmt(c.total)+' unités · '+money(c.cost)+' · '+(p.auto_stock?'Stock selon coffres':p.deduct===false?'Stock inchangé':'Stock après vente · '+fmt(p.stock-c.total)):'Quantité impossible · Maximum '+fmt(max)
  }
  f.n.oninput=f.mode.onchange=update;update()
 }
@@ -557,13 +557,13 @@ async function salesLog(){
  try{
  const rows=await api('history')
  rows.sort((a,b)=>b.created.localeCompare(a.created))
- el.innerHTML=rows.length?'<output>'+fmt(rows.length)+(rows.length===1?' vente':' ventes')+breakdown18(rows.reduce((n,x)=>n+x.units*x.unit_price,0))+'</output>'+rows.map((x,i)=>'<article><small>'+esc(x.seller||'Vente antérieure')+' · '+new Date(x.created).toLocaleString('fr-FR')+'</small><h3>'+esc(fieldMap.get(x.sku)?.[3]||x.sku)+'</h3>'+fmt(x.units)+' × '+money(x.unit_price)+breakdown18(x.units*x.unit_price)+'<small>'+(x.deduct?'Stock restant':'Stock inchangé')+' · '+fmt(x.stock_after)+'</small>'+(who17==='GeNeKilLR'?'<button type=button data-remove="'+i+'">Retirer la vente…</button>':'')+'</article>').join(''):'Aucune vente enregistrée.'
+ el.innerHTML=rows.length?'<output>'+fmt(rows.length)+(rows.length===1?' vente':' ventes')+breakdown18(rows.reduce((n,x)=>n+(x.gross??x.units*x.unit_price),0))+'</output>'+rows.map((x,i)=>'<article><small>'+esc(x.seller||'Vente antérieure')+' · '+new Date(x.created).toLocaleString('fr-FR')+'</small><h3>'+esc(fieldMap.get(x.sku)?.[3]||x.sku)+'</h3>'+fmt(x.units)+' unités · '+({unit:'Unité',stack:'Stack',box:'Shulker'}[x.sale_mode]||'Vente')+breakdown18((x.gross??x.units*x.unit_price))+'<small>'+(x.deduct?'Stock restant':'Stock inchangé')+' · '+fmt(x.stock_after)+'</small>'+(who17==='GeNeKilLR'?'<button type=button data-remove="'+i+'">Retirer la vente…</button>':'')+'</article>').join(''):'Aucune vente enregistrée.'
  if(who17==='GeNeKilLR'){
  let b=document.createElement('button');b.type='button';b.textContent='Gérer les codes';b.onclick=codes17;el.prepend(b)
  for(let btn of el.querySelectorAll('[data-remove]'))btn.onclick=()=>{
  const x=rows[+btn.dataset.remove]
  const details=x.deduct?'Remettre '+fmt(x.units)+' unités en stock':'Aucune unité déduite lors de la vente'
- openForm('Retirer cette vente ?', '<p>'+esc(fieldMap.get(x.sku)?.[3]||x.sku)+' × '+fmt(x.units)+' · '+money(x.units*x.unit_price)+'</p><div style="display:grid;gap:10px"><button type="submit" value="hide" style="white-space:normal;height:auto;padding:10px">Retirer uniquement de l’historique<br><small>Stock inchangé</small></button><button type="submit" class="cta" value="restore" style="white-space:normal;height:auto;padding:10px" '+(x.deduct?'':'disabled')+'>Annuler la vente et réapprovisionner<br><small>'+details+'</small></button><button type="button" id="cancel17">Retour</button></div>',async(_,mode)=>{
+ openForm('Retirer cette vente ?', '<p>'+esc(fieldMap.get(x.sku)?.[3]||x.sku)+' × '+fmt(x.units)+' · '+money((x.gross??x.units*x.unit_price))+'</p><div style="display:grid;gap:10px"><button type="submit" value="hide" style="white-space:normal;height:auto;padding:10px">Retirer uniquement de l’historique<br><small>Stock inchangé</small></button><button type="submit" class="cta" value="restore" style="white-space:normal;height:auto;padding:10px" '+(x.deduct?'':'disabled')+'>Annuler la vente et réapprovisionner<br><small>'+details+'</small></button><button type="button" id="cancel17">Retour</button></div>',async(_,mode)=>{
  if(!['hide','restore'].includes(mode))return
  await api('hideSale',{id:x.id,mode})
  await syncShop()
@@ -618,29 +618,29 @@ async function mutate(action,payload){await api(action,payload);await syncShop()
 function edit(p,chosen){
  if(!admin)return
  let row=p?fieldMap.get(p.sku):chosen
- openForm(p?'Modifier l’article':'Inventorier un article',(!p&&!chosen?'<label>Rechercher dans le catalogue<input type="search" id="pick" autocomplete="off" placeholder="Nom ou identifiant"></label><div id="matches"></div>':'')+'<div id="selected"></div><label>Catégorie<input list="known" name="category" required maxlength="52" placeholder="Sélectionner ou créer"><datalist id="known">'+categories.map(c=>option(c)).join('')+'</datalist></label><label>Maximum par pile en jeu<input type="number" name="pile" min="1" max="99" required></label><div class="pair"><label>Prix unitaire (₽)<input type="number" name="price" min="1" max="99999999" required></label><label>Prix serveur / unité (₽)<input type="number" name="server_price" min="0" max="99999999" placeholder="Facultatif"></label></div><label>Stock de la boutique en unités<input type="number" name="stock" min="0" max="10000000" required></label><div class="row"><button type="button" id="plusStack">+ 1 stack</button><button type="button" id="plusBox">+ 1 shulker</button></div><output id="capacity"></output><label class="check"><input type="checkbox" name="enabled" value="yes"><span>En vente si stock disponible</span></label><label class="check"><input type="checkbox" name="deduct" checked><span>Déduire les ventes du stock</span></label><div class="row"><button class="cta">Enregistrer</button>'+(p?'<button type="button" id="removeItem">Supprimer</button>':'')+'</div>',async d=>{
+ openForm(p?'Modifier l’article':'Inventorier un article',(!p&&!chosen?'<label>Rechercher dans le catalogue<input type="search" id="pick" autocomplete="off" placeholder="Nom ou identifiant"></label><div id="matches"></div>':'')+'<div id="selected"></div><label>Catégorie<input list="known" name="category" required maxlength="52" placeholder="Sélectionner ou créer"><datalist id="known">'+categories.map(c=>option(c)).join('')+'</datalist></label><label>Maximum par pile en jeu<input type="number" name="pile" min="1" max="99" required></label><div class="pair"><label>Prix unitaire (₽)<input type="number" name="price" min="1" max="99999999" required></label><label>Prix serveur / unité (₽)<input type="number" name="server_price" min="0" max="99999999" placeholder="Facultatif"></label></div><label>Stock de la boutique en unités<input type="number" name="stock" min="0" max="10000000" required></label><div class="row"><button type="button" id="plusStack">+ 1 stack</button><button type="button" id="plusBox">+ 1 shulker</button></div><div class="pair"><label>Prix du stack (₽)<input type="number" min="1" max="999999999" name="stack_price" placeholder="Automatique"></label><label>Prix shulker (₽)<input type="number" min="1" max="999999999" name="box_price" placeholder="Automatique"></label></div><label class="check" style="grid-column:1/-1"><input name="auto_stock" type="checkbox"><span>Stock selon les coffres relevés · activer après inventaire complet</span></label><output id="capacity"></output><label class="check"><input type="checkbox" name="enabled" value="yes"><span>En vente si stock disponible</span></label><label class="check"><input type="checkbox" name="deduct" checked><span>Déduire les ventes du stock</span></label><div class="row"><button class="cta">Enregistrer</button>'+(p?'<button type="button" id="removeItem">Supprimer</button>':'')+'</div>',async d=>{
  if(d.enabled&&+d.stock===0)message('La vente sera active après réapprovisionnement.');if(!row)throw Error('Sélectionne un objet du catalogue.')
  let cat=d.category.trim();if(!cat)throw Error('Choisis une catégorie.')
 
  let body={category:cat,price:+d.price,server_price:d.server_price===''?null:+d.server_price,stock:+d.stock,enabled:d.enabled==='yes',deduct:!!d.deduct,pile:+d.pile}
- await mutate('save',{...body,sku:row[4],revision:p?.revision})
+ await rpc22('save',{...body,sku:row[4],revision:p?.revision,stack_price:+d.stack_price||null,box_price:+d.box_price||null,auto_stock:!!d.auto_stock});await syncShop()
  shopDialog.close();message('Article enregistré.')
  })
  const f=bodyForm.elements
  function addPack(n){if(!+f.pile.value){f.pile.focus();return}f.stock.value=(+f.stock.value||0)+n*f.pile.value;capacity()}
  $('plusStack').onclick=()=>addPack(1);$('plusBox').onclick=()=>addPack(27)
  function capacity(){$('plusBox').hidden=!!row?.[4].endsWith('shulker_box');let size=+f.pile.value,stock=+f.stock.value,price=+f.price.value
- $('capacity').textContent=size?'Stack · '+fmt(size)+' unités · '+money(size*price)+(row?.[4].endsWith('shulker_box')?'':' / Shulker · '+fmt(size*27)+' unités · '+money(size*27*price)+' / '+fmt(Math.floor(stock/(size*27)))+' pleines disponibles'):'Vérifie la taille de pile en jeu avant de publier.'}
+ $('capacity').textContent=size?'Stack · '+fmt(size)+' unités · '+money(+f.stack_price.value||size*price)+(row?.[4].endsWith('shulker_box')?'':' / Shulker · '+fmt(size*27)+' unités · '+money(+f.box_price.value||size*27*price)+' / '+fmt(Math.floor(stock/(size*27)))+' pleines disponibles'):'Vérifie la taille de pile en jeu avant de publier.'}
  function choose(r){
  row=r
  $('selected').innerHTML='<div class="summary"><img alt="" src="'+src(r)+'"><div>'+esc(r[3])+'<br><small>'+esc(r[7])+'</small></div></div>'
  f.pile.value=r[6]||p?.pile||'';if(!p)f.stock.value=0;f.pile.readOnly=!!r[6];f.category.value=((p?.category==='Poké Balls'&&['cobblemon:iron_ball','cobblemon:light_ball','cobblemon:smoke_ball'].includes(r[4]))?r[7]:p?.category||r[7]);capacity()
  if($('matches'))$('matches').replaceChildren()
  }
- f.price.oninput=f.pile.oninput=f.stock.oninput=capacity
+ f.stack_price.oninput=f.box_price.oninput=f.price.oninput=f.pile.oninput=f.stock.oninput=capacity
  if(p){
- for(let k of ['price','server_price','stock'])f[k].value=p[k]??''
- f.enabled.checked=p.enabled;f.deduct.checked=p.deduct!==false
+ for(let k of ['price','server_price','stock','box_price','stack_price'])f[k].value=p[k]??''
+ f.auto_stock.checked=!!p.auto_stock;f.enabled.checked=p.enabled;f.deduct.checked=p.deduct!==false
  $('removeItem').onclick=async()=>{if(!confirm('Supprimer cet article de la boutique ?'))return
  try{await mutate('remove',{sku:p.sku,revision:p.revision});shopDialog.close()}catch(e){$('problem').textContent=e.message}}
  }else if(!row)$('pick').oninput=()=>{
@@ -664,9 +664,14 @@ function manageCats(){
  })
  bodyForm.elements.old.onchange=e=>bodyForm.elements.label.value=e.target.value
 }
+async function rpc22(action,payload){
+ const res=await fetch(DB_ENDPOINT+'/rest/v1/rpc/geneshop22',{method:'POST',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify({passcode:key14,action,payload})})
+ if(!res.ok)throw Error('Échec. Vérifie les tarifs et actualise la fiche.')
+ return res.json()
+}
 async function lunaris21(){
  if(!admin)return
- openForm('Lunaris · -Geneshop-',`<div class="row"><button type="button" id="ch21">Coffres</button><button type="button" id="gt21">GTS objets</button><button type="button" id="r21">Actualiser</button></div><input id="q21" type="search" placeholder="Rechercher un objet…" aria-label="Objet"><small id="msg21" role="status"></small><div id="rows21"></div>`)
+ openForm('Lunaris · -Geneshop-',`<div class="row"><button type="button" id="ch21">Coffres</button><button type="button" id="gt21">GTS objets</button><button type="button" id="pair22">Associer Minecraft</button><button type="button" id="r21">Actualiser</button></div><input id="q21" type="search" placeholder="Rechercher un objet…" aria-label="Objet"><small id="msg21" role="status"></small><div id="rows21"></div>`)
  let mode='chest',data21,seq=0
  const panel=$('rows21'),input=$('q21'),msg=$('msg21')
  const date=t=>new Date(t).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
@@ -686,12 +691,13 @@ async function lunaris21(){
  const stocks=new Map(products.map(p=>[p.sku,p.stock]))
  for(const [k,t] of totals)add(k,'<details><summary>'+fmt(t.n)+' relevés · Registre '+(stocks.has(k)?fmt(stocks.get(k)):'—')+'</summary>'+t.locations.join('')+'</details>')
  }else{
- msg.textContent=market?'Relevé du '+date(market.observed)+' · Prix unitaires en ₽. Ouvre le GTS objets en jeu pour actualiser les annonces.':'Aucun relevé. Ouvre le GTS objets sur Lunaris.'
- const {live={},history={}}=market?.items||{}
- function stats(s){return [s.low,s.avg,s.high].map(v=>fmt(Math.round(Number(v)*100)/100)).join(' / ')+' ₽'}
+ msg.textContent=market?'Relevé du '+date(market.observed)+' · Prix min / moyen / max. Lots extrapolés à partir du prix unitaire. Ouvre le GTS objets en jeu pour actualiser les annonces.':'Aucun relevé. Ouvre le GTS objets sur Lunaris.'
+ const {live={},history={},boxes:lots=[]}=market?.items||{}
+ if(Array.isArray(lots))for(const lot of lots){if(!lot?.items||typeof lot.items!=='object')continue;add('minecraft:shulker_box','<div>Lot · '+money(Number(lot.price))+'</div>'+Object.entries(lot.items).map(([k,n])=>fmt(Number(n))+' × '+esc(fieldMap.get(k)?.[3]||k)).join('<br>'))}
+ function stats(s,k){const pile=Number(s.pile||fieldMap.get(k)?.[6]);return [['Unité',1],['Stack',pile],['Shulker',pile*27]].filter(v=>v[1]).map(([label,n])=>label+' · '+[s.low,s.avg,s.high].map(v=>fmt(Math.round(Number(v)*n*100)/100)).join(' / ')+' ₽').join('<br>')}
  for(const k of new Set([...Object.keys(live),...Object.keys(history)])){
  const a=live[k],h=history[k]
- add(k,'<div>'+(a?fmt(a.offers)+' annonces · '+fmt(a.units)+' unités<br>Min / moyenne / max · '+stats(a):'Aucune annonce observée')+'</div>'+(h?'<small>Ventes passées · '+stats(h)+'</small>':''))}
+ add(k,'<div>'+(a?fmt(a.offers)+' annonces · '+fmt(a.units)+' unités<br>Min / moyenne / max · '+stats(a,k):'Aucune annonce observée')+'</div>'+(h?'<small>Ventes observées · '+stats(h,k)+'</small>':''))}
  }
  panel.innerHTML=lines.join('')||'<p>Aucun objet à afficher.</p>';shopDialog.scrollTop=top
  }
@@ -702,6 +708,15 @@ async function lunaris21(){
  let next=await res.json();if(n!==seq||!panel.isConnected||!admin)return
  if(JSON.stringify(data21)!==JSON.stringify(next)){data21=next;render()}
  }catch{msg.textContent='Relevé indisponible. Réessaie dans un instant.'}}
+ $('pair22').onclick=async()=>{
+ if(!confirm('Associer ce PC à '+who17+' ? Garde le fichier privé dans Téléchargements et ouvre le jeu dans les 5 minutes.'))return
+ try{
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('')
+ await rpc22('pair',{id})
+ const link=document.createElement('a');link.download='Geneshop-'+who17.toLowerCase()+'.key';link.href=URL.createObjectURL(new Blob([id],{type:'application/octet-stream'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+ msg.textContent='Ouvre Minecraft avec le même pseudo dans les 5 minutes. Ne transmets jamais ce fichier.'
+ }catch(e){msg.textContent=e.message}
+ }
  $('ch21').onclick=()=>{mode='chest';render()};$('gt21').onclick=()=>{mode='gts';render()};$('r21').onclick=refresh;input.oninput=render
  await refresh()
  let id=setInterval(()=>{if(!panel.isConnected||!shopDialog.open||!admin)clearInterval(id);else if(!document.hidden)refresh()},20000)
