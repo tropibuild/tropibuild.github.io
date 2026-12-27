@@ -671,7 +671,7 @@ async function rpc22(action,payload){
 }
 async function lunaris21(){
  if(!admin)return
- openForm('Lunaris · -Geneshop-',`<div class="row"><button type="button" id="ch21">Coffres</button><button type="button" id="gt21">GTS objets</button><button type="button" id="pair22">Associer Minecraft</button><button type="button" id="r21">Actualiser</button></div><input id="q21" type="search" placeholder="Rechercher un objet…" aria-label="Objet"><small id="msg21" role="status"></small><div id="rows21"></div>`)
+ openForm('Lunaris · -Geneshop-',`<div class="row"><button type="button" id="ch21">Coffres</button><button type="button" id="gt21">GTS objets</button><button type="button" id="r21">Actualiser</button></div><input id="q21" type="search" placeholder="Rechercher un objet…" aria-label="Objet"><small id="msg21" role="status"></small><div id="rows21"></div>`)
  let mode='chest',data21,seq=0
  const panel=$('rows21'),input=$('q21'),msg=$('msg21')
  const date=t=>new Date(t).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
@@ -708,15 +708,6 @@ async function lunaris21(){
  let next=await res.json();if(n!==seq||!panel.isConnected||!admin)return
  if(JSON.stringify(data21)!==JSON.stringify(next)){data21=next;render()}
  }catch{msg.textContent='Relevé indisponible. Réessaie dans un instant.'}}
- $('pair22').onclick=async()=>{
- if(!confirm('Associer ce PC à '+who17+' ? Garde le fichier privé dans Téléchargements et ouvre le jeu dans les 5 minutes.'))return
- try{
- const id=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('')
- await rpc22('pair',{id})
- const link=document.createElement('a');link.download='Geneshop-'+who17.toLowerCase()+'.key';link.href=URL.createObjectURL(new Blob([id],{type:'application/octet-stream'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
- msg.textContent='Ouvre Minecraft avec le même pseudo dans les 5 minutes. Ne transmets jamais ce fichier.'
- }catch(e){msg.textContent=e.message}
- }
  $('ch21').onclick=()=>{mode='chest';render()};$('gt21').onclick=()=>{mode='gts';render()};$('r21').onclick=refresh;input.oninput=render
  await refresh()
  let id=setInterval(()=>{if(!panel.isConnected||!shopDialog.open||!admin)clearInterval(id);else if(!document.hidden)refresh()},20000)
