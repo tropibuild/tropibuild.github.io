@@ -472,7 +472,7 @@ let who17='',key14='',pending14=0
 async function api(action,payload={},passcode=key14){
  const res=await fetch(DB_ENDPOINT+'/rest/v1/rpc/geneshop_access',{method:'POST',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify({passcode,action,payload}),cache:'no-store'})
  let out=await res.json()
- if(!res.ok){if(out.message==='restore_failed')throw Error('Restitution impossible. Vérifie que l’article existe et que le stock ne dépassera pas 10 000 000. La vente reste dans l’historique.');if(out.message==='invalid_code')throw Error('Choisis un autre code de 12 à 96 caractères.');if(out.message==='access_denied'){if(key14&&key14===passcode)lock14();throw Error('Code incorrect.')}throw Error('Action impossible. Vérifie le stock et actualise la fiche.')}
+ if(!res.ok){if(out.message==='restore_failed')throw Error('Restitution impossible. Vérifie que l’article existe et que le stock ne dépassera pas 10 000 000. La vente reste dans l’historique.');if(out.message==='invalid_code')throw Error('Code refusé. Choisis un code unique de 1 à 96 caractères.');if(out.message==='access_denied'){if(key14&&key14===passcode)lock14();throw Error('Code incorrect.')}throw Error('Action impossible. Vérifie le stock et actualise la fiche.')}
  return out
 }
 function lock14(){cart29.clear();try{localStorage.removeItem('gs17')}catch{}who17='';key14='';admin=false;loaded=false;products=[];categories=[];refreshID++;pending14++;shopDialog.close();$('shelf').replaceChildren();bodyForm.replaceChildren();$('addFrom').hidden=true;$('aisle').replaceChildren();$('findShop').value='';location.hash='catalogue';route()}
@@ -582,9 +582,9 @@ async function salesLog(){
 }
 function codes17(){
  if(who17!=='GeNeKilLR')return
- openForm('Codes personnels','<label>Joueur<select name="member">'+['GeNeKilLR','1mecbasique','Heavenna','Naylok','Tekan66'].map(n=>option(n,nick29(n))).join('')+'</select></label><label>Nouveau code<input name="next" type="password" autocomplete="new-password" minlength="12" maxlength="96" placeholder="12 caractères minimum"></label><p>Le remplacement invalide les anciennes sessions du joueur.</p><button class="cta" value="save">Utiliser ce code</button><button value="generate" formnovalidate>Générer un code</button>',async(d,mode)=>{
+ openForm('Codes personnels','<label>Joueur<select name="member">'+['GeNeKilLR','1mecbasique','Heavenna','Naylok','Tekan66'].map(n=>option(n,nick29(n))).join('')+'</select></label><label>Nouveau code<input name="next" type="password" autocomplete="new-password" required maxlength="96" placeholder="1 à 96 caractères"></label><p>Un code court est facile à deviner. Privilégie un code long et unique. Le remplacement invalide les anciennes sessions du joueur.</p><button class="cta" value="save">Utiliser ce code</button><button value="generate" formnovalidate>Générer un code</button>',async(d,mode)=>{
  let next=mode==='generate'?'':d.next.trim()
- if(mode!=='generate'&&next.length<12)throw Error('12 caractères minimum.')
+ if(mode!=='generate'&&!next)throw Error('Saisis un code ou utilise le générateur.')
  const out=await api('changeCode',{member:d.member,next})
  if(out.session){key14=out.session;try{localStorage.gs17=key14}catch{}}
  openForm('Code de '+d.member,'<p>Conserve ce code en lieu sûr.</p><input readonly value="'+esc(out.code)+'"><button>Fermer</button>',()=>{bodyForm.replaceChildren();shopDialog.close()})
